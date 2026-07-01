@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Codec Calc — Calculadora de Codecs de Video</title>
+<meta name="description" content="Calculá duración, tamaño de archivo o bitrate de video a partir de codec, resolución y fps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0a0b0d;
+    --bg-grid: rgba(255,255,255,0.025);
+    --panel: #131519;
+    --panel-2: #191c21;
+    --border: #262a31;
+    --border-soft: #1d2025;
+    --text: #eceff2;
+    --text-dim: #8b93a1;
+    --text-dimmer: #5c6370;
+    --accent: #4ee1c2;
+    --accent-dim: #2b8f7c;
+    --accent-glow: rgba(78, 225, 194, 0.18);
+    --warn: #f2b134;
+    --danger: #ef5b5b;
+    --radius: 14px;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  *{ box-sizing: border-box; }
+
+  html, body{
+    margin:0; padding:0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body{
+    background-image:
+      linear-gradient(var(--bg-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+    background-size: 42px 42px;
+    background-position: center top;
+    min-height: 100vh;
+  }
+
+  .wrap{
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 56px 24px 80px;
+  }
+
+  /* ---------- header ---------- */
+  header{
+    margin-bottom: 40px;
+  }
+  .kicker{
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    color: var(--accent);
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .kicker::before{
+    content: "";
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px 2px var(--accent-glow);
+  }
+  h1{
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin: 0 0 8px;
+  }
+  header p{
+    color: var(--text-dim);
+    font-size: 15px;
+    max-width: 640px;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  /* ---------- segmented control ---------- */
+  .segmented{
+    display: inline-flex;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px;
+    margin: 32px 0 28px;
+    gap: 2px;
+  }
+  .segmented button{
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    font-family: var(--sans);
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 10px 20px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all .18s ease;
+    white-space: nowrap;
+  }
+  .segmented button:hover{ color: var(--text); }
+  .segmented button.active{
+    background: var(--accent);
+    color: #06231d;
+    box-shadow: 0 0 22px var(--accent-glow);
+  }
+
+  /* ---------- layout grid ---------- */
+  .grid{
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 22px;
+    align-items: start;
+  }
+  @media (max-width: 860px){
+    .grid{ grid-template-columns: 1fr; }
+  }
+
+  .card{
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 26px;
+  }
+  .card + .card{ margin-top: 22px; }
+  .card-title{
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dimmer);
+    margin: 0 0 20px;
+  }
+
+  /* ---------- form controls ---------- */
+  .row{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .row.single{ grid-template-columns: 1fr; }
+  .row.thirds{ grid-template-columns: 1fr 1fr 1fr; }
+  label{
+    display: block;
+    font-size: 12.5px;
+    color: var(--text-dim);
+    margin-bottom: 7px;
+    font-weight: 500;
+  }
+  .field{ position: relative; }
+  select, input[type="number"], input[type="text"]{
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 14px;
+    padding: 11px 12px;
+    border-radius: 9px;
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+    appearance: none;
+  }
+  select{
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238b93a1' stroke-width='1.4' fill='none' fill-rule='evenodd'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 30px;
+    font-family: var(--sans);
+    cursor: pointer;
+  }
+  select:focus, input:focus{
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+  }
+  input[readonly]{
+    color: var(--accent);
+    background: var(--panel);
+    border-style: dashed;
+    cursor: default;
+  }
+  optgroup{ font-family: var(--sans); font-weight: 700; color: var(--text-dimmer); }
+  option{ font-weight: 400; color: var(--text); }
+
+  .unit-combo{ display: flex; gap: 8px; }
+  .unit-combo input{ flex: 1; }
+  .unit-combo select{ width: 90px; flex: none; }
+
+  .hint{
+    font-size: 11.5px;
+    color: var(--text-dimmer);
+    margin-top: 6px;
+    line-height: 1.4;
+  }
+  .hint.accent{ color: var(--accent-dim); }
+
+  .switch-row{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0 2px;
+    margin-bottom: 4px;
+  }
+  .switch-row label{ margin: 0; color: var(--text); font-size: 13.5px; font-weight: 600; }
+  .toggle{
+    position: relative;
+    width: 42px; height: 24px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+    flex: none;
+  }
+  .toggle::after{
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 18px; height: 18px;
+    background: var(--text-dimmer);
+    border-radius: 50%;
+    transition: all .18s ease;
+  }
+  .toggle.on{ background: var(--accent-glow); border-color: var(--accent-dim); }
+  .toggle.on::after{ transform: translateX(18px); background: var(--accent); }
+
+  .divider{ height: 1px; background: var(--border-soft); margin: 18px 0; }
+
+  .computed-box{
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    background: var(--panel-2);
+    border: 1px dashed var(--border);
+    border-radius: 9px;
+    padding: 11px 14px;
+  }
+  .computed-box .val{ font-family: var(--mono); color: var(--accent); font-size: 15px; font-weight: 600; }
+  .computed-box .lbl{ font-size: 11.5px; color: var(--text-dimmer); }
+
+  /* ---------- result card ---------- */
+  .result-card{
+    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+    border: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  .result-card::before{
+    content:"";
+    position: absolute;
+    top: -60%; right: -20%;
+    width: 320px; height: 320px;
+    background: radial-gradient(circle, var(--accent-glow), transparent 70%);
+    pointer-events: none;
+  }
+  .result-main{
+    position: relative;
+    padding-top: 4px;
+  }
+  .result-label{
+    font-size: 12px;
+    color: var(--text-dim);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 10px;
+  }
+  .result-value{
+    font-family: var(--mono);
+    font-size: 46px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    word-break: break-word;
+  }
+  .result-value .unit{ color: var(--accent); font-size: 26px; margin-left: 6px; }
+  .result-sub{
+    font-family: var(--mono);
+    font-size: 13.5px;
+    color: var(--text-dim);
+    margin-top: 6px;
+  }
+
+  .breakdown{
+    margin-top: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .breakdown-item{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border-soft);
+  }
+  .breakdown-item .k{ color: var(--text-dim); }
+  .breakdown-item .v{ font-family: var(--mono); color: var(--text); font-weight: 500; }
+
+  .match-list{
+    margin-top: 22px;
+  }
+  .match-list h4{
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dimmer);
+    font-weight: 700;
+    margin: 0 0 12px;
+  }
+  .match-item{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 9px 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    margin-bottom: 7px;
+    font-size: 12.5px;
+  }
+  .match-item .name{ color: var(--text); }
+  .match-item .tag{
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dimmer);
+    background: var(--panel);
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+  .match-item .diff{ font-family: var(--mono); color: var(--accent-dim); }
+
+  details{
+    margin-top: 26px;
+    border-top: 1px solid var(--border-soft);
+    padding-top: 18px;
+  }
+  summary{
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text-dim);
+    font-weight: 600;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  summary::-webkit-details-marker{ display: none; }
+  summary::before{ content: "▸"; color: var(--accent); transition: transform .15s ease; font-size: 11px; }
+  details[open] summary::before{ transform: rotate(90deg); }
+
+  .ref-table{
+    margin-top: 16px;
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .ref-table th{
+    text-align: left;
+    color: var(--text-dimmer);
+    font-weight: 600;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .ref-table td{
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-soft);
+    font-family: var(--mono);
+    color: var(--text-dim);
+  }
+  .ref-table tr:hover td{ color: var(--text); }
+  .ref-table .group-label{ color: var(--accent-dim); font-family: var(--sans); font-weight: 700; font-size: 11px; text-transform: uppercase; padding-top: 16px; }
+
+  footer{
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border-soft);
+    color: var(--text-dimmer);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  footer a{ color: var(--accent-dim); text-decoration: none; }
+  footer a:hover{ text-decoration: underline; }
+
+  ::selection{ background: var(--accent-glow); color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">Video Engineering Tools</div>
+    <h1>Calculadora de Codecs</h1>
+    <p>Convertí entre tamaño de archivo, duración y bitrate para más de 20 codecs de video —
+    desde H.264 y AV1 hasta Apple ProRes y Avid DNxHR. Elegí qué dato calcular y completá el resto.</p>
+  </header>
+
+  <div class="segmented" id="modeSwitch">
+    <button data-mode="duration" class="active">Calcular Duración</button>
+    <button data-mode="size">Calcular Tamaño</button>
+    <button data-mode="bitrate">Calcular Bitrate</button>
+  </div>
+
+  <div class="grid">
+    <!-- LEFT: inputs -->
+    <div>
+      <div class="card">
+        <p class="card-title">Resolución &amp; frame rate</p>
+        <div class="row">
+          <div class="field">
+            <label for="resolution">Resolución</label>
+            <select id="resolution"></select>
+          </div>
+          <div class="field">
+            <label for="fps">Frame rate</label>
+            <select id="fps"></select>
+          </div>
+        </div>
+        <div class="row" id="customResRow" style="display:none;">
+          <div class="field">
+            <label for="customW">Ancho (px)</label>
+            <input type="number" id="customW" value="1920" min="1">
+          </div>
+          <div class="field">
+            <label for="customH">Alto (px)</label>
+            <input type="number" id="customH" value="1080" min="1">
+          </div>
+        </div>
+        <div class="row single" id="customFpsRow" style="display:none;">
+          <div class="field">
+            <label for="customFps">FPS personalizado</label>
+            <input type="number" id="customFps" value="30" min="1" step="0.001">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <p class="card-title">Parámetros</p>
+
+        <!-- SIZE input (modes: duration, bitrate) -->
+        <div class="row single" id="row-size">
+          <div class="field">
+            <label for="sizeValue">Tamaño de archivo</label>
+            <div class="unit-combo">
+              <input type="number" id="sizeValue" value="200" min="0" step="any">
+              <select id="sizeUnit">
+                <option value="1e6">MB</option>
+                <option value="1e9" selected>GB</option>
+                <option value="1e12">TB</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- DURATION input (modes: size, bitrate) -->
+        <div class="row thirds" id="row-duration">
+          <div class="field">
+            <label for="durH">Horas</label>
+            <input type="number" id="durH" value="2" min="0">
+          </div>
+          <div class="field">
+            <label for="durM">Minutos</label>
+            <input type="number" id="durM" value="0" min="0" max="59">
+          </div>
+          <div class="field">
+            <label for="durS">Segundos</label>
+            <input type="number" id="durS" value="0" min="0" max="59">
+          </div>
+        </div>
+
+        <!-- CODEC + bitrate (modes: duration, size) -->
+        <div id="codecBlock">
+          <div class="divider"></div>
+          <div class="row single">
+            <div class="field">
+              <label for="codec">Codec</label>
+              <select id="codec"></select>
+            </div>
+          </div>
+
+          <div class="row single" id="row-manual-bitrate">
+            <div class="field">
+              <label for="bitrateValue">Bitrate de video (Mbps)</label>
+              <input type="number" id="bitrateValue" value="20" min="0" step="any">
+              <p class="hint">Sugerido para esta resolución/fps — editable. <span id="suggestedHint" class="hint accent"></span></p>
+            </div>
+          </div>
+
+          <div class="row single" id="row-fixed-bitrate" style="display:none;">
+            <label>Bitrate de video (calculado)</label>
+            <div class="computed-box">
+              <span class="val" id="fixedBitrateVal">—</span>
+              <span class="lbl">según resolución + fps</span>
+            </div>
+            <p class="hint">Los codecs intra-frame (ProRes, DNxHR) tienen una tasa de datos fija por resolución/fps, no se elige a mano.</p>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="switch-row">
+          <label for="audioToggle">Incluir audio</label>
+          <div class="toggle" id="audioToggle"></div>
+        </div>
+        <div class="row single" id="row-audio" style="display:none;">
+          <div class="field">
+            <label for="audioPreset">Bitrate de audio</label>
+            <select id="audioPreset"></select>
+          </div>
+        </div>
+        <div class="row single" id="row-audio-custom" style="display:none;">
+          <div class="field">
+            <label for="audioCustom">Bitrate de audio personalizado (kbps)</label>
+            <input type="number" id="audioCustom" value="320" min="0">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: result -->
+    <div class="card result-card">
+      <div class="result-main">
+        <div class="result-label" id="resultLabel">Duración estimada</div>
+        <div class="result-value" id="resultValue">—</div>
+        <div class="result-sub" id="resultSub"></div>
+      </div>
+
+      <div class="breakdown" id="breakdown"></div>
+
+      <div class="match-list" id="matchList" style="display:none;">
+        <h4>Bitrate comparable a</h4>
+        <div id="matchItems"></div>
+      </div>
+
+      <details>
+        <summary>Ver tabla de referencia de bitrates</summary>
+        <table class="ref-table" id="refTable"></table>
+        <p class="hint" style="margin-top:14px;">
+          Valores de referencia a 1920×1080 / 30fps, escalados linealmente por tasa de píxeles (ancho × alto × fps)
+          para otras resoluciones. Los codecs "manuales" son sugerencias editables de calidad típica; los intra-frame
+          (ProRes / DNxHR) están basados en tablas públicas de Apple y Avid.
+        </p>
+      </details>
+    </div>
+  </div>
+
+  <footer>
+    Todos los cálculos usan unidades decimales (1 GB = 1000 MB = 10⁹ bytes), el estándar de la industria de video
+    y networking. Los valores de codecs intra-frame son aproximados. Herramienta estática, sin backend — todo el
+    cálculo corre en tu navegador.
+  </footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------------- data ---------------- */
+
+  const RESOLUTIONS = [
+    { label: "480p (854×480)",        w: 854,  h: 480  },
+    { label: "720p (1280×720)",       w: 1280, h: 720  },
+    { label: "1080p (1920×1080)",     w: 1920, h: 1080, selected: true },
+    { label: "2K DCI (2048×1080)",    w: 2048, h: 1080 },
+    { label: "1440p / QHD (2560×1440)", w: 2560, h: 1440 },
+    { label: "4K UHD (3840×2160)",    w: 3840, h: 2160 },
+    { label: "4K DCI (4096×2160)",    w: 4096, h: 2160 },
+    { label: "6K (6144×3240)",        w: 6144, h: 3240 },
+    { label: "8K UHD (7680×4320)",    w: 7680, h: 4320 },
+    { label: "Personalizado…",        w: null, h: null, custom: true }
+  ];
+
+  const FPS_OPTIONS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120, "custom"];
+
+  // baseline bitrates in Mbps @ 1920x1080 / 30fps
+  const CODECS = {
+    manual: [
+      { id:"h264",     name:"H.264 / AVC",                    baseline: 8   },
+      { id:"h265",     name:"H.265 / HEVC",                    baseline: 5   },
+      { id:"vp8",      name:"VP8",                             baseline: 8   },
+      { id:"vp9",      name:"VP9",                             baseline: 4   },
+      { id:"av1",      name:"AV1",                             baseline: 3   },
+      { id:"h266",     name:"H.266 / VVC",                     baseline: 2.5 },
+      { id:"mpeg2",    name:"MPEG-2",                          baseline: 15  },
+      { id:"mpeg4",    name:"MPEG-4 Part 2 (Xvid/DivX)",       baseline: 6   },
+      { id:"mjpeg",    name:"Motion JPEG (MJPEG)",             baseline: 80  },
+      { id:"avcintra", name:"AVC-Intra (Panasonic)",           baseline: 100 },
+      { id:"xavci",    name:"XAVC Intra (Sony)",               baseline: 100 },
+      { id:"vc1",      name:"VC-1 (Windows Media)",            baseline: 6   },
+      { id:"theora",   name:"Theora",                          baseline: 3   }
+    ],
+    fixed: [
+      { id:"prores_proxy",   name:"Apple ProRes 422 Proxy",  baseline: 45  },
+      { id:"prores_lt",      name:"Apple ProRes 422 LT",     baseline: 102 },
+      { id:"prores_422",     name:"Apple ProRes 422",        baseline: 147 },
+      { id:"prores_hq",      name:"Apple ProRes 422 HQ",     baseline: 220 },
+      { id:"prores_4444",    name:"Apple ProRes 4444",       baseline: 330 },
+      { id:"prores_4444xq",  name:"Apple ProRes 4444 XQ",    baseline: 500 },
+      { id:"dnxhr_lb",       name:"Avid DNxHR LB",           baseline: 36  },
+      { id:"dnxhr_sq",       name:"Avid DNxHR SQ",           baseline: 75  },
+      { id:"dnxhr_hq",       name:"Avid DNxHR HQ",           baseline: 145 },
+      { id:"dnxhr_hqx",      name:"Avid DNxHR HQX",          baseline: 220 },
+      { id:"dnxhr_444",      name:"Avid DNxHR 444",          baseline: 365 }
+    ]
+  };
+
+  const AUDIO_PRESETS = [
+    { label: "AAC 128 kbps",  kbps: 128 },
+    { label: "AAC 192 kbps",  kbps: 192 },
+    { label: "AAC 256 kbps",  kbps: 256 },
+    { label: "AAC / MP3 320 kbps", kbps: 320, selected: true },
+    { label: "PCM 16-bit/48kHz estéreo", kbps: 1536 },
+    { label: "PCM 24-bit/48kHz estéreo", kbps: 2304 },
+    { label: "Personalizado…", kbps: "custom" }
+  ];
+
+  const REF_PIXEL_RATE = 1920 * 1080 * 30;
+
+  const allCodecs = () => [
+    ...CODECS.manual.map(c => ({ ...c, type: "manual" })),
+    ...CODECS.fixed.map(c => ({ ...c, type: "fixed" }))
+  ];
+
+  /* ---------------- state ---------------- */
+
+  const state = {
+    mode: "duration",
+    fps: 30,
+    customFps: 30,
+    resW: 1920,
+    resH: 1080,
+    customRes: false,
+    codecId: "h264",
+    manualBitrate: 20,
+    lastSuggested: 8,
+    audioOn: false,
+    audioKbps: 320,
+    sizeValue: 200,
+    sizeUnitBytes: 1e9,
+    durH: 2, durM: 0, durS: 0
+  };
+
+  /* ---------------- dom refs ---------------- */
+
+  const $ = id => document.getElementById(id);
+  const el = {
+    resolution: $("resolution"), fps: $("fps"),
+    customResRow: $("customResRow"), customW: $("customW"), customH: $("customH"),
+    customFpsRow: $("customFpsRow"), customFps: $("customFps"),
+    rowSize: $("row-size"), sizeValue: $("sizeValue"), sizeUnit: $("sizeUnit"),
+    rowDuration: $("row-duration"), durH: $("durH"), durM: $("durM"), durS: $("durS"),
+    codecBlock: $("codecBlock"), codec: $("codec"),
+    rowManualBitrate: $("row-manual-bitrate"), bitrateValue: $("bitrateValue"), suggestedHint: $("suggestedHint"),
+    rowFixedBitrate: $("row-fixed-bitrate"), fixedBitrateVal: $("fixedBitrateVal"),
+    audioToggle: $("audioToggle"), rowAudio: $("row-audio"), audioPreset: $("audioPreset"),
+    rowAudioCustom: $("row-audio-custom"), audioCustom: $("audioCustom"),
+    resultLabel: $("resultLabel"), resultValue: $("resultValue"), resultSub: $("resultSub"),
+    breakdown: $("breakdown"), matchList: $("matchList"), matchItems: $("matchItems"),
+    refTable: $("refTable"), modeSwitch: $("modeSwitch")
+  };
+
+  /* ---------------- populate static selects ---------------- */
+
+  RESOLUTIONS.forEach((r, i) => {
+    const opt = document.createElement("option");
+    opt.value = i;
+    opt.textContent = r.label;
+    if (r.selected) opt.selected = true;
+    el.resolution.appendChild(opt);
+  });
+
+  FPS_OPTIONS.forEach(f => {
+    const opt = document.createElement("option");
+    opt.value = f;
+    opt.textContent = f === "custom" ? "Personalizado…" : (f + " fps");
+    if (f === 30) opt.selected = true;
+    el.fps.appendChild(opt);
+  });
+
+  const manualGroup = document.createElement("optgroup");
+  manualGroup.label = "Bitrate variable (a elección)";
+  CODECS.manual.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = c.name;
+    manualGroup.appendChild(opt);
+  });
+  const fixedGroup = document.createElement("optgroup");
+  fixedGroup.label = "Intra-frame (tasa fija)";
+  CODECS.fixed.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = c.name;
+    fixedGroup.appendChild(opt);
+  });
+  el.codec.appendChild(manualGroup);
+  el.codec.appendChild(fixedGroup);
+
+  AUDIO_PRESETS.forEach(a => {
+    const opt = document.createElement("option");
+    opt.value = a.kbps;
+    opt.textContent = a.label;
+    if (a.selected) opt.selected = true;
+    el.audioPreset.appendChild(opt);
+  });
+
+  /* ---------------- helpers ---------------- */
+
+  function findCodec(id){ return allCodecs().find(c => c.id === id); }
+
+  function currentFps(){
+    return state.fps === "custom" ? Number(state.customFps) || 0 : Number(state.fps);
+  }
+  function currentRes(){
+    return state.customRes ? { w: Number(state.customW), h: Number(state.customH) } : { w: state.resW, h: state.resH };
+  }
+  function pixelRateRatio(){
+    const { w, h } = currentRes();
+    const fps = currentFps();
+    return (w * h * fps) / REF_PIXEL_RATE;
+  }
+  function scaledBitrate(baseline){
+    return baseline * pixelRateRatio();
+  }
+  function currentAudioKbps(){
+    if (!state.audioOn) return 0;
+    return state.audioKbps === "custom" ? Number(state.audioCustom) || 0 : Number(state.audioKbps);
+  }
+
+  function formatBytes(bytes){
+    if (!isFinite(bytes) || bytes <= 0) return "0 B";
+    const units = ["B","KB","MB","GB","TB","PB"];
+    let i = Math.min(units.length - 1, Math.floor(Math.log10(bytes) / 3));
+    const val = bytes / Math.pow(1000, i);
+    const decimals = val < 10 ? 2 : (val < 100 ? 1 : 0);
+    return val.toFixed(decimals) + " " + units[i];
+  }
+  function formatMbps(mbps){
+    if (!isFinite(mbps) || mbps <= 0) return "0 Mbps";
+    if (mbps < 1) return (mbps * 1000).toFixed(0) + " kbps";
+    const decimals = mbps < 10 ? 2 : (mbps < 100 ? 1 : 0);
+    return mbps.toFixed(decimals) + " Mbps";
+  }
+  function formatDurationParts(totalSeconds){
+    totalSeconds = Math.max(0, totalSeconds);
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = Math.floor(totalSeconds % 60);
+    return { h, m, s, hoursDecimal: totalSeconds / 3600 };
+  }
+  function pad(n){ return String(n).padStart(2, "0"); }
+
+  /* ---------------- UI wiring ---------------- */
+
+  el.modeSwitch.addEventListener("click", e => {
+    const btn = e.target.closest("button[data-mode]");
+    if (!btn) return;
+    state.mode = btn.dataset.mode;
+    [...el.modeSwitch.children].forEach(b => b.classList.toggle("active", b === btn));
+    applyModeVisibility();
+    recalc();
+  });
+
+  function applyModeVisibility(){
+    const m = state.mode;
+    el.rowSize.style.display = (m === "duration" || m === "bitrate") ? "" : "none";
+    el.rowDuration.style.display = (m === "size" || m === "bitrate") ? "grid" : "none";
+    el.codecBlock.style.display = (m === "duration" || m === "size") ? "" : "none";
+  }
+
+  el.resolution.addEventListener("change", () => {
+    const r = RESOLUTIONS[Number(el.resolution.value)];
+    state.customRes = !!r.custom;
+    el.customResRow.style.display = r.custom ? "grid" : "none";
+    if (!r.custom){ state.resW = r.w; state.resH = r.h; }
+    onResolutionOrFpsChange();
+  });
+  el.customW.addEventListener("input", () => { state.customW = el.customW.value; onResolutionOrFpsChange(); });
+  el.customH.addEventListener("input", () => { state.customH = el.customH.value; onResolutionOrFpsChange(); });
+
+  el.fps.addEventListener("change", () => {
+    state.fps = el.fps.value === "custom" ? "custom" : Number(el.fps.value);
+    el.customFpsRow.style.display = state.fps === "custom" ? "grid" : "none";
+    onResolutionOrFpsChange();
+  });
+  el.customFps.addEventListener("input", () => { state.customFps = el.customFps.value; onResolutionOrFpsChange(); });
+
+  el.codec.addEventListener("change", () => {
+    state.codecId = el.codec.value;
+    const c = findCodec(state.codecId);
+    const suggestion = scaledBitrate(c.baseline);
+    if (c.type === "manual"){
+      state.manualBitrate = Number(suggestion.toFixed(2));
+      el.bitrateValue.value = state.manualBitrate;
+      state.lastSuggested = state.manualBitrate;
+    }
+    updateCodecPanel();
+    recalc();
+  });
+
+  el.bitrateValue.addEventListener("input", () => {
+    state.manualBitrate = Number(el.bitrateValue.value) || 0;
+    recalc();
+  });
+
+  function onResolutionOrFpsChange(){
+    const c = findCodec(state.codecId);
+    if (c.type === "manual"){
+      const suggestion = Number(scaledBitrate(c.baseline).toFixed(2));
+      // only auto-adjust if the user hasn't diverged from the previous suggestion
+      if (Math.abs(state.manualBitrate - state.lastSuggested) < 0.005){
+        state.manualBitrate = suggestion;
+        el.bitrateValue.value = suggestion;
+      }
+      state.lastSuggested = suggestion;
+    }
+    updateCodecPanel();
+    recalc();
+  }
+
+  el.sizeValue.addEventListener("input", () => { state.sizeValue = Number(el.sizeValue.value) || 0; recalc(); });
+  el.sizeUnit.addEventListener("change", () => { state.sizeUnitBytes = Number(el.sizeUnit.value); recalc(); });
+  [el.durH, el.durM, el.durS].forEach(input => {
+    input.addEventListener("input", () => {
+      state.durH = Number(el.durH.value) || 0;
+      state.durM = Number(el.durM.value) || 0;
+      state.durS = Number(el.durS.value) || 0;
+      recalc();
+    });
+  });
+
+  el.audioToggle.addEventListener("click", () => {
+    state.audioOn = !state.audioOn;
+    el.audioToggle.classList.toggle("on", state.audioOn);
+    el.rowAudio.style.display = state.audioOn ? "" : "none";
+    el.rowAudioCustom.style.display = (state.audioOn && state.audioKbps === "custom") ? "" : "none";
+    recalc();
+  });
+  el.audioPreset.addEventListener("change", () => {
+    state.audioKbps = el.audioPreset.value === "custom" ? "custom" : Number(el.audioPreset.value);
+    el.rowAudioCustom.style.display = state.audioKbps === "custom" ? "" : "none";
+    recalc();
+  });
+  el.audioCustom.addEventListener("input", () => { state.audioCustom = Number(el.audioCustom.value) || 0; recalc(); });
+
+  function updateCodecPanel(){
+    const c = findCodec(state.codecId);
+    const isFixed = c.type === "fixed";
+    el.rowManualBitrate.style.display = isFixed ? "none" : "";
+    el.rowFixedBitrate.style.display = isFixed ? "" : "none";
+    if (isFixed){
+      el.fixedBitrateVal.textContent = formatMbps(scaledBitrate(c.baseline));
+    } else {
+      el.suggestedHint.textContent = "(" + formatMbps(scaledBitrate(c.baseline)) + " @ " + currentRes().w + "×" + currentRes().h + " " + currentFps() + "fps)";
+    }
+  }
+
+  function videoBitrateMbps(){
+    const c = findCodec(state.codecId);
+    if (c.type === "fixed") return scaledBitrate(c.baseline);
+    return state.manualBitrate;
+  }
+
+  /* ---------------- core calc + render ---------------- */
+
+  function recalc(){
+    const audioMbps = currentAudioKbps() / 1000;
+
+    if (state.mode === "duration"){
+      const sizeBytes = state.sizeValue * state.sizeUnitBytes;
+      const totalMbps = videoBitrateMbps() + audioMbps;
+      const totalBps = totalMbps * 1e6;
+      const seconds = totalBps > 0 ? (sizeBytes * 8) / totalBps : 0;
+      const d = formatDurationParts(seconds);
+
+      el.resultLabel.textContent = "Duración estimada";
+      el.resultValue.innerHTML = `${d.h}<span class="unit">h</span> ${pad(d.m)}<span class="unit">m</span> ${pad(d.s)}<span class="unit">s</span>`;
+      el.resultSub.textContent = `≈ ${d.hoursDecimal.toFixed(2)} horas · ${(seconds/60).toFixed(1)} minutos`;
+
+      renderBreakdown([
+        ["Tamaño de archivo", formatBytes(sizeBytes)],
+        ["Bitrate de video", formatMbps(videoBitrateMbps())],
+        state.audioOn ? ["Bitrate de audio", formatMbps(audioMbps)] : null,
+        ["Bitrate total", formatMbps(totalMbps)]
+      ]);
+      hideMatches();
+
+    } else if (state.mode === "size"){
+      const seconds = state.durH * 3600 + state.durM * 60 + state.durS;
+      const totalMbps = videoBitrateMbps() + audioMbps;
+      const totalBps = totalMbps * 1e6;
+      const sizeBytes = (totalBps * seconds) / 8;
+
+      el.resultLabel.textContent = "Tamaño de archivo estimado";
+      const formatted = formatBytes(sizeBytes).split(" ");
+      el.resultValue.innerHTML = `${formatted[0]}<span class="unit">${formatted[1]}</span>`;
+      el.resultSub.textContent = `${sizeBytes.toLocaleString("es-AR", {maximumFractionDigits:0})} bytes`;
+
+      renderBreakdown([
+        ["Duración", `${state.durH}h ${pad(state.durM)}m ${pad(state.durS)}s`],
+        ["Bitrate de video", formatMbps(videoBitrateMbps())],
+        state.audioOn ? ["Bitrate de audio", formatMbps(audioMbps)] : null,
+        ["Bitrate total", formatMbps(totalMbps)]
+      ]);
+      hideMatches();
+
+    } else if (state.mode === "bitrate"){
+      const sizeBytes = state.sizeValue * state.sizeUnitBytes;
+      const seconds = state.durH * 3600 + state.durM * 60 + state.durS;
+      const totalMbps = seconds > 0 ? (sizeBytes * 8) / (seconds * 1e6) : 0;
+      const videoMbps = Math.max(0, totalMbps - audioMbps);
+
+      el.resultLabel.textContent = "Bitrate de video estimado";
+      const formatted = formatMbps(videoMbps).split(" ");
+      el.resultValue.innerHTML = `${formatted[0]}<span class="unit">${formatted[1]}</span>`;
+      el.resultSub.textContent = `Bitrate total (con audio): ${formatMbps(totalMbps)}`;
+
+      renderBreakdown([
+        ["Tamaño de archivo", formatBytes(sizeBytes)],
+        ["Duración", `${state.durH}h ${pad(state.durM)}m ${pad(state.durS)}s`],
+        state.audioOn ? ["Bitrate de audio", formatMbps(audioMbps)] : null,
+        ["Bitrate total", formatMbps(totalMbps)]
+      ]);
+      renderMatches(videoMbps);
+    }
+  }
+
+  function renderBreakdown(items){
+    el.breakdown.innerHTML = items.filter(Boolean).map(([k,v]) =>
+      `<div class="breakdown-item"><span class="k">${k}</span><span class="v">${v}</span></div>`
+    ).join("");
+  }
+
+  function hideMatches(){ el.matchList.style.display = "none"; }
+
+  function renderMatches(videoMbps){
+    if (videoMbps <= 0){ hideMatches(); return; }
+    const candidates = allCodecs().map(c => {
+      const scaled = scaledBitrate(c.baseline);
+      return { name: c.name, type: c.type, bitrate: scaled, diff: Math.abs(scaled - videoMbps) };
+    }).sort((a,b) => a.diff - b.diff).slice(0, 4);
+
+    el.matchItems.innerHTML = candidates.map(c => `
+      <div class="match-item">
+        <span class="name">${c.name}</span>
+        <span class="tag">${formatMbps(c.bitrate)}</span>
+      </div>
+    `).join("");
+    el.matchList.style.display = "";
+  }
+
+  function buildRefTable(){
+    let rows = `<thead><tr><th>Codec</th><th>Bitrate @ 1080p30</th><th>Bitrate a res./fps actual</th></tr></thead><tbody>`;
+    rows += `<tr><td colspan="3" class="group-label">Bitrate variable</td></tr>`;
+    CODECS.manual.forEach(c => {
+      rows += `<tr><td>${c.name}</td><td>${formatMbps(c.baseline)}</td><td>${formatMbps(scaledBitrate(c.baseline))}</td></tr>`;
+    });
+    rows += `<tr><td colspan="3" class="group-label">Intra-frame (tasa fija)</td></tr>`;
+    CODECS.fixed.forEach(c => {
+      rows += `<tr><td>${c.name}</td><td>${formatMbps(c.baseline)}</td><td>${formatMbps(scaledBitrate(c.baseline))}</td></tr>`;
+    });
+    rows += `</tbody>`;
+    el.refTable.innerHTML = rows;
+  }
+
+  /* ---------------- init ---------------- */
+
+  function init(){
+    applyModeVisibility();
+    updateCodecPanel();
+    buildRefTable();
+    recalc();
+
+    // keep ref table in sync with resolution/fps changes
+    const obs = () => buildRefTable();
+    ["resolution","fps","customW","customH","customFps"].forEach(id => {
+      el[id] && el[id].addEventListener("input", obs);
+      el[id] && el[id].addEventListener("change", obs);
+    });
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
