@@ -1,6 +1,11 @@
 // 3D safety gear. World units are video pixels: x right, y up, z towards the camera.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+// A real helmet can replace the built-in one: put a file at models/hardhat.glb.
+// Any size or origin works, it is rescaled. If it comes in facing the wrong way, change turn (in degrees).
+const HAT_MODEL = { file: "models/hardhat.glb", width: 1.3, turn: 0, down: 0, forward: 0 };
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -101,13 +106,13 @@ function hardHat(M) {
   }
 
   // inner suspension: headband, rear straps and adjustment ratchet
-  const band = Array.from({ length: 49 }, (_, i) => {
-    const a = i / 48 * Math.PI * 2;
-    return V(Math.sin(a) * .5, -.04 - .1 * Math.max(0, -Math.cos(a)), Math.cos(a) * .6);
+  const band = Array.from({ length: 33 }, (_, i) => {
+    const a = Math.PI * (.42 + 1.16 * i / 32);
+    return V(Math.sin(a) * .5, .03 - .1 * Math.max(0, -Math.cos(a)), Math.cos(a) * .6);
   });
   tube(band, .012, M.black, hat);
   for (const side of [-1, 1]) {
-    tube([V(side * .5, -.04, -.2), V(side * .42, -.34, -.52), V(side * .15, -.42, -.66)], .028, M.black, hat);
+    tube([V(side * .5, .02, -.2), V(side * .42, -.34, -.52), V(side * .15, -.42, -.66)], .028, M.black, hat);
   }
   mesh(new THREE.BoxGeometry(.3, .14, .07), M.black, hat).position.set(0, -.42, -.68);
   mesh(new THREE.BoxGeometry(.17, .09, .02), M.blue, hat).position.set(0, -.42, -.725);
@@ -136,7 +141,10 @@ function earmuff(side, M) {
 function headSet(M) {
   const root = new THREE.Group();
   const head = occluder();
-  const hat = hardHat(M);
+  const hat = new THREE.Group();
+  const builtIn = hardHat(M);
+  hat.add(builtIn);
+  hat.userData.builtIn = builtIn;
   const muffs = [-1, 1].map(side => earmuff(side, M));
   const arms = [-1, 1].map(() => new THREE.Group());
 
@@ -162,21 +170,6 @@ function headSet(M) {
     tube([lensPoint(side, 0), V(side * .515, .075, -.34), V(side * .53, .05, -.6), V(side * .51, -.06, -.74)], .016, M.black, glasses);
   }
 
-  // soft shadow the brim casts on the forehead
-  const fade = document.createElement("canvas");
-  fade.width = 4; fade.height = 64;
-  const g = fade.getContext("2d");
-  const gradient = g.createLinearGradient(0, 0, 0, 64);
-  gradient.addColorStop(0, "rgba(0,0,0,.42)");
-  gradient.addColorStop(1, "rgba(0,0,0,0)");
-  g.fillStyle = gradient;
-  g.fillRect(0, 0, 4, 64);
-  const shadow = mesh(
-    new THREE.CylinderGeometry(.5, .5, .14, 48, 1, true, -1.15, 2.3),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fade), transparent: true, depthWrite: false }),
-    root
-  );
-
   root.add(head, hat, glasses, ...muffs, ...arms);
 
   function update(p, place) {
@@ -196,15 +189,14 @@ function headSet(M) {
     const toHead = q => place(q).sub(root.position).applyQuaternion(root.quaternion.clone().invert()).divideScalar(width);
     const eyes = [33, 133, 362, 263].reduce((sum, i) => sum.add(toHead(p[i])), V()).divideScalar(4);
     const brow = toHead(p[105]).add(toHead(p[334])).multiplyScalar(.5);
-    const brimY = brow.y + .19;
-    const centre = brow.z + .07 - .74;
+    const brimY = brow.y + .115;
+    const centre = brow.z + .13 - .74;
 
     hat.position.set(0, brimY, centre);
-    hat.rotation.x = -.04;
+    hat.rotation.x = -.02;
     head.position.set(0, .03, centre + .04);
     head.scale.set(.49, brimY + .2, .55);
     glasses.position.set(0, eyes.y, eyes.z + .13);
-    shadow.position.set(0, brimY - .08, brow.z - .44);
 
     muffs.forEach((muff, i) => {
       const side = i ? 1 : -1;
@@ -221,7 +213,7 @@ function headSet(M) {
     for (const arm of arms) arm.children.forEach(c => c.geometry.dispose());
     update(p, place);
   }
-  return { root, update: updateAndClean };
+  return { root, hat, update: updateAndClean };
 }
 
 // ---- Gloves. Radii are relative to the hand size (wrist to middle knuckle) ----
@@ -326,6 +318,29 @@ function smoother() {
   })));
 }
 
+// Loads the optional helmet once and returns a fitted copy for each head
+async function loadHat() {
+  try {
+    const { scene } = await new GLTFLoader().loadAsync(HAT_MODEL.file);
+    const fitted = () => {
+      const inner = scene.clone(true);
+      inner.rotation.y = THREE.MathUtils.degToRad(HAT_MODEL.turn);
+      const box = new THREE.Box3().setFromObject(inner);
+      const size = box.getSize(V()), centre = box.getCenter(V());
+      const outer = new THREE.Group();
+      outer.add(inner);
+      const k = HAT_MODEL.width / size.x;
+      inner.position.set(-centre.x, -box.min.y, -centre.z).multiplyScalar(k);
+      inner.scale.setScalar(k);
+      outer.position.set(0, -.04 - HAT_MODEL.down, HAT_MODEL.forward);
+      return outer;
+    };
+    return fitted;
+  } catch {
+    return null; // no file: keep the built-in helmet
+  }
+}
+
 export function createGear() {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -343,6 +358,15 @@ export function createGear() {
   const heads = [headSet(M), headSet(M)];
   const hands = Array.from({ length: 4 }, () => glove(M));
   scene.add(...[...heads, ...hands].map(o => o.root));
+
+  loadHat().then(fitted => {
+    if (!fitted) return;
+    for (const set of heads) {
+      const hat = set.hat;
+      hat.remove(hat.userData.builtIn);
+      hat.add(fitted());
+    }
+  });
 
   const smoothFaces = smoother(), smoothHands = smoother();
   const meter = document.createElement("canvas");

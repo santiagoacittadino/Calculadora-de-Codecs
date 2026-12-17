@@ -34,7 +34,7 @@
   </div>
 </main>
 <footer>
-  <span id="status">Tap Start and allow the camera. (version 3, 3D gear)</span>
+  <span id="status">Tap Start and allow the camera. (version 4)</span>
   <button id="start">Start</button>
   <button id="flip" disabled>Flip</button>
   <button id="gear" disabled>Gear: on</button>
@@ -249,7 +249,7 @@ $("start").onclick = async () => {
     say("Opening camera...");
     await openCamera();
     say("Loading the models...");
-    gear ??= (await import("./gear3d.js?v=3")).createGear();
+    gear ??= (await import("./gear3d.js?v=4")).createGear();
     trackers ??= await loadTrackers();
     for (const id of ["flip", "gear", "dots", "record"]) $(id).disabled = false;
     $("start").hidden = true;
