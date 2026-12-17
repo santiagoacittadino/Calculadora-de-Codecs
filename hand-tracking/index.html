@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Hand Tracking</title>
+<title>Tracking and safety gear</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -13,10 +13,12 @@
   }
   main { flex: 1; min-height: 0; position: relative; }
   #stage { position: absolute; inset: 0; }
-  #stage.mirror { transform: scaleX(-1); }
-  video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-  footer { display: flex; gap: 12px; align-items: center; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
-  #status { flex: 1; }
+  video { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+  #status { width: 100%; text-align: center; }
+  [hidden] { display: none; }
+  #record.on { background: #c62828; border-color: #c62828; }
   button {
     font: inherit; padding: 10px 18px; border-radius: 8px;
     border: 1px solid #555; background: #222; color: #eee;
@@ -33,14 +35,21 @@
 </main>
 <footer>
   <span id="status">Tap Start and allow the camera.</span>
-  <button id="flip" disabled>Flip</button>
   <button id="start">Start</button>
+  <button id="flip" disabled>Flip</button>
+  <button id="gear" disabled>Gear: on</button>
+  <button id="dots" disabled>Points: off</button>
+  <button id="record" disabled>Record</button>
+  <button id="saveVideo" hidden>Save video</button>
+  <button id="saveData" hidden>Save AE data</button>
 </footer>
 
 <script type="module">
 const VERSION = "1.4.0";
 const LIB = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}`;
-const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const MODELS = "https://storage.googleapis.com/mediapipe-models";
+const HAND_MODEL = `${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`;
+const FACE_MODEL = `${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`;
 
 // Pairs of points to join. 0 is the wrist, then 4 points per finger.
 const BONES = [
@@ -56,24 +65,25 @@ const $ = id => document.getElementById(id);
 const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
 const say = text => { $("status").textContent = text; };
 
-let tracker = null;
+let trackers = null;
+let showGear = true, showDots = false;
+let recorder = null, take = null, videoFile = null, dataFile = null;
 let facing = "user"; // "user" = front camera, "environment" = back camera
 let lastFrame = -1;
 let running = false;
 
-async function loadTracker() {
-  const { FilesetResolver, HandLandmarker } = await import(`${LIB}/vision_bundle.mjs`);
+async function loadTrackers() {
+  const { FilesetResolver, HandLandmarker, FaceLandmarker } = await import(`${LIB}/vision_bundle.mjs`);
   const files = await FilesetResolver.forVisionTasks(`${LIB}/wasm`);
-  const options = delegate => ({
-    baseOptions: { modelAssetPath: MODEL, delegate },
-    runningMode: "VIDEO",
-    numHands: 2
-  });
-  try {
-    return await HandLandmarker.createFromOptions(files, options("GPU"));
-  } catch {
-    return await HandLandmarker.createFromOptions(files, options("CPU"));
-  }
+  const create = async (Task, modelAssetPath, extra) => {
+    const options = delegate => ({ baseOptions: { modelAssetPath, delegate }, runningMode: "VIDEO", ...extra });
+    try { return await Task.createFromOptions(files, options("GPU")); }
+    catch { return await Task.createFromOptions(files, options("CPU")); }
+  };
+  return {
+    hands: await create(HandLandmarker, HAND_MODEL, { numHands: 4 }),
+    face: await create(FaceLandmarker, FACE_MODEL, { numFaces: 2 })
+  };
 }
 
 async function openCamera() {
@@ -83,44 +93,155 @@ async function openCamera() {
     audio: false
   });
   await video.play();
-  $("stage").classList.toggle("mirror", facing === "user");
   lastFrame = -1;
 }
 
-// This is where the glove will go: same points, different drawing.
-function drawHand(points) {
-  const xy = p => [p.x * canvas.width, p.y * canvas.height];
-  const unit = Math.max(canvas.width, canvas.height) / 200;
+// ---- Drawing. Everything goes on one canvas, so what you see is what gets recorded. ----
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-  ctx.strokeStyle = "#fff";
-  ctx.lineWidth = unit;
-  ctx.lineCap = "round";
-  for (const [a, b] of BONES) {
-    ctx.beginPath();
-    ctx.moveTo(...xy(points[a]));
-    ctx.lineTo(...xy(points[b]));
-    ctx.stroke();
+function shape(fill, stroke, width, path) {
+  ctx.beginPath();
+  path();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+}
+
+function drawGlove(p) {
+  const size = Math.max(dist(p[0], p[9]), dist(p[5], p[17]) * 1.3);
+  const fingers = [[1,2,3,4], [5,6,7,8], [9,10,11,12], [13,14,15,16], [17,18,19,20]];
+  fingers.sort((m, n) => p[n.at(-1)].z - p[m.at(-1)].z);
+  const line = (chain, color, width) => shape(null, color, width, () => chain.forEach((q, n) => n ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+  const palm = () => { [0,1,2,5,9,13,17].forEach((i, n) => n ? ctx.lineTo(p[i].x, p[i].y) : ctx.moveTo(p[i].x, p[i].y)); ctx.closePath(); };
+
+  ctx.lineCap = ctx.lineJoin = "round";
+  shape("#f26a1b", "#f26a1b", size * .3, palm);
+  for (const finger of fingers) {
+    const chain = finger.map(i => p[i]);
+    const width = size * (finger[0] === 1 ? .32 : .27);
+    line(chain, "#a63f08", width + size * .035);
+    line(chain, "#f26a1b", width);
+  }
+  shape("#3b3f45", "#3b3f45", size * .18, palm);
+  // cuff, going from the wrist away from the fingers
+  const end = { x: p[0].x + (p[0].x - p[9].x) * .35, y: p[0].y + (p[0].y - p[9].y) * .35 };
+  ctx.lineCap = "butt";
+  line([p[0], end], "#23262b", size * .68);
+}
+
+function drawFaceGear(p) {
+  const left = p[234], right = p[454], top = p[10], chin = p[152];
+  const w = dist(left, right);
+  const angle = Math.atan2(chin.y - top.y, chin.x - top.x) - Math.PI / 2;
+  // Work in the head's own axes: x across the face, y down towards the chin
+  const origin = mid(left, right);
+  const local = q => ({
+    x: (q.x - origin.x) * Math.cos(angle) + (q.y - origin.y) * Math.sin(angle),
+    y: -(q.x - origin.x) * Math.sin(angle) + (q.y - origin.y) * Math.cos(angle)
+  });
+  const [L, R] = [local(left), local(right)].sort((a, b) => a.x - b.x), brim = local(p[10]).y + w * .04;
+
+  ctx.save();
+  ctx.translate(origin.x, origin.y);
+  ctx.rotate(angle);
+  ctx.lineCap = ctx.lineJoin = "round";
+
+  // safety glasses
+  const eyes = [local(mid(p[33], p[133])), local(mid(p[362], p[263]))].sort((a, b) => a.x - b.x);
+  shape(null, "#20242a", w * .025, () => {
+    ctx.moveTo(eyes[0].x, eyes[0].y); ctx.lineTo(L.x, L.y - w * .02);
+    ctx.moveTo(eyes[1].x, eyes[1].y); ctx.lineTo(R.x, R.y - w * .02);
+    ctx.moveTo(eyes[0].x + w * .12, eyes[0].y); ctx.lineTo(eyes[1].x - w * .12, eyes[1].y);
+  });
+  for (const e of eyes) shape("rgba(150,210,255,.3)", "#20242a", w * .025, () => ctx.roundRect(e.x - w * .17, e.y - w * .09, w * .34, w * .19, w * .07));
+
+  // earmuffs
+  for (const [e, side] of [[L, -1], [R, 1]]) {
+    const x = e.x + side * w * .06;
+    shape(null, "#20242a", w * .05, () => { ctx.moveTo(x, e.y); ctx.lineTo(x, brim); });
+    shape("#d32f2f", "#7f1010", w * .025, () => ctx.ellipse(x, e.y + w * .04, w * .12, w * .21, 0, 0, Math.PI * 2));
   }
 
-  ctx.fillStyle = "#ff5a36";
-  for (const p of points) {
-    ctx.beginPath();
-    ctx.arc(...xy(p), unit, 0, Math.PI * 2);
-    ctx.fill();
+  // hard hat
+  shape("#fdd835", "#b08f00", w * .02, () => { ctx.ellipse(0, brim, w * .6, w * .62, 0, Math.PI, Math.PI * 2); ctx.closePath(); });
+  shape(null, "#e6bd00", w * .08, () => { ctx.moveTo(0, brim - w * .6); ctx.lineTo(0, brim - w * .08); });
+  shape("#fdd835", "#b08f00", w * .02, () => ctx.roundRect(-w * .7, brim - w * .05, w * 1.4, w * .11, w * .05));
+  ctx.restore();
+}
+
+function drawPoints(p) {
+  const radius = Math.max(canvas.width, canvas.height) / 220;
+  for (const q of p) shape("#35e0ff", null, 0, () => ctx.arc(q.x, q.y, radius, 0, Math.PI * 2));
+}
+
+// ---- After Effects data ----
+const HAND_NAMES = { 0: "wrist", 4: "thumb tip", 8: "index tip", 12: "middle tip", 16: "ring tip", 20: "pinky tip" };
+const FACE_NAMES = { 10: "forehead", 1: "nose", 152: "chin", 33: "eye A", 263: "eye B", 234: "side A", 454: "side B" };
+
+function sample(name, t, q) {
+  const track = take.tracks[name] ??= { t: [], v: [] };
+  if (track.t.at(-1) === t) return;
+  track.t.push(t);
+  track.v.push([Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10]);
+}
+
+function makeScript({ tracks, width, height, duration }) {
+  const data = JSON.stringify({ width, height, duration, tracks });
+  return `// After Effects: File > Scripts > Run Script File
+(function () {
+  var d = ${data};
+  app.beginUndoGroup("Import tracking");
+  if (!app.project) app.newProject();
+  var comp = app.project.items.addComp("Tracking", d.width, d.height, 1, d.duration, 30);
+  for (var name in d.tracks) {
+    var layer = comp.layers.addNull(d.duration);
+    layer.name = name;
+    layer.property("ADBE Transform Group").property("ADBE Position").setValuesAtTimes(d.tracks[name].t, d.tracks[name].v);
+  }
+  comp.openInViewer();
+  app.endUndoGroup();
+})();
+`;
+}
+
+function render(now) {
+  const width = video.videoWidth, height = video.videoHeight;
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  const mirrored = facing === "user";
+  const hands = trackers.hands.detectForVideo(video, now);
+  const faces = trackers.face.detectForVideo(video, now).faceLandmarks;
+  // Points in picture pixels, already mirrored when the picture is
+  const place = p => p.map(q => ({ x: (mirrored ? 1 - q.x : q.x) * width, y: q.y * height, z: q.z }));
+  const handPoints = hands.landmarks.map(place), facePoints = faces.map(place);
+
+  ctx.save();
+  if (mirrored) { ctx.translate(width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(video, 0, 0, width, height);
+  ctx.restore();
+
+  if (showGear) { facePoints.forEach(drawFaceGear); handPoints.forEach(drawGlove); }
+  if (showDots) { handPoints.forEach(drawPoints); facePoints.forEach(drawPoints); }
+
+  if (take) {
+    const t = Math.round((now - take.start)) / 1000;
+    handPoints.forEach((p, i) => {
+      // The model labels hands as if the image were a mirror, so swap them
+      const side = hands.handedness?.[i]?.[0]?.categoryName === "Left" ? "Right" : "Left";
+      p.forEach((q, n) => sample(`${side} hand ${String(n).padStart(2, "0")} ${HAND_NAMES[n] ?? ""}`.trim(), t, q));
+    });
+    facePoints.forEach((p, i) => {
+      for (const [n, label] of Object.entries(FACE_NAMES)) sample(`Face ${i + 1} ${label}`, t, p[n]);
+    });
+    say(`Recording ${Math.floor(t)} s`);
+  } else if (!videoFile) {
+    say(handPoints.length || facePoints.length ? `Faces: ${facePoints.length}  Hands: ${handPoints.length}` : "Show your face or hands to the camera.");
   }
 }
 
 function loop() {
   if (video.readyState >= 2 && video.currentTime !== lastFrame) {
     lastFrame = video.currentTime;
-    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-    }
-    const { landmarks } = tracker.detectForVideo(video, performance.now());
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    landmarks.forEach(drawHand);
-    say(landmarks.length ? `Hands detected: ${landmarks.length}` : "Show your hands to the camera.");
+    render(performance.now());
   }
   requestAnimationFrame(loop);
 }
@@ -131,15 +252,64 @@ function explain(error) {
   return "Something failed: " + error.message;
 }
 
+// ---- Recording and saving ----
+function startRecording() {
+  if (!window.MediaRecorder || !canvas.captureStream) return say("This browser can't record.");
+  const type = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find(t => MediaRecorder.isTypeSupported(t));
+  const chunks = [];
+  recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 8_000_000 });
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstart = () => { take = { start: performance.now(), width: canvas.width, height: canvas.height, tracks: {} }; };
+  recorder.onstop = () => {
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const ext = recorder.mimeType.includes("mp4") ? "mp4" : "webm";
+    take.duration = Math.max(.1, (performance.now() - take.start) / 1000);
+    videoFile = new File(chunks, `tracking-${stamp}.${ext}`, { type: recorder.mimeType.split(";")[0] });
+    dataFile = new File([makeScript(take)], `tracking-${stamp}.jsx`, { type: "text/plain" });
+    take = null;
+    $("record").textContent = "Record";
+    $("record").classList.remove("on");
+    $("flip").disabled = false;
+    $("saveVideo").hidden = $("saveData").hidden = false;
+    say("Done. Save your files before recording again.");
+  };
+  videoFile = dataFile = null;
+  $("saveVideo").hidden = $("saveData").hidden = true;
+  recorder.start();
+  $("record").textContent = "Stop";
+  $("record").classList.add("on");
+  $("flip").disabled = true;
+}
+
+async function save(file) {
+  // Phones: share sheet (Save to Photos, Files, Drive...). Otherwise: normal download.
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+    try { return await navigator.share({ files: [file] }); }
+    catch (error) { if (error.name === "AbortError") return; }
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+$("record").onclick = () => recorder?.state === "recording" ? recorder.stop() : startRecording();
+$("saveVideo").onclick = () => save(videoFile);
+$("saveData").onclick = () => save(dataFile);
+$("gear").onclick = () => { showGear = !showGear; $("gear").textContent = `Gear: ${showGear ? "on" : "off"}`; };
+$("dots").onclick = () => { showDots = !showDots; $("dots").textContent = `Points: ${showDots ? "on" : "off"}`; };
+document.addEventListener("visibilitychange", () => { if (document.hidden && recorder?.state === "recording") recorder.stop(); });
+
 $("start").onclick = async () => {
   $("start").disabled = true;
   try {
     if (!window.isSecureContext) throw new Error("open this page through an https link.");
     say("Opening camera...");
     await openCamera();
-    say("Loading the model...");
-    tracker ??= await loadTracker();
-    $("flip").disabled = false;
+    say("Loading the models...");
+    trackers ??= await loadTrackers();
+    for (const id of ["flip", "gear", "dots", "record"]) $(id).disabled = false;
     $("start").hidden = true;
     if (!running) { running = true; loop(); }
   } catch (error) {
