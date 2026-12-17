@@ -44,6 +44,12 @@
   <button id="saveData" hidden>Save AE data</button>
 </footer>
 
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
 <script type="module">
 const VERSION = "1.4.0";
 const LIB = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}`;
@@ -65,7 +71,7 @@ const $ = id => document.getElementById(id);
 const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
 const say = text => { $("status").textContent = text; };
 
-let trackers = null;
+let trackers = null, gear = null;
 let showGear = true, showDots = false;
 let recorder = null, take = null, videoFile = null, dataFile = null;
 let facing = "user"; // "user" = front camera, "environment" = back camera
@@ -97,81 +103,16 @@ async function openCamera() {
 }
 
 // ---- Drawing. Everything goes on one canvas, so what you see is what gets recorded. ----
-const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-
-function shape(fill, stroke, width, path) {
+function shape(fill, path) {
   ctx.beginPath();
   path();
-  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
-}
-
-function drawGlove(p) {
-  const size = Math.max(dist(p[0], p[9]), dist(p[5], p[17]) * 1.3);
-  const fingers = [[1,2,3,4], [5,6,7,8], [9,10,11,12], [13,14,15,16], [17,18,19,20]];
-  fingers.sort((m, n) => p[n.at(-1)].z - p[m.at(-1)].z);
-  const line = (chain, color, width) => shape(null, color, width, () => chain.forEach((q, n) => n ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-  const palm = () => { [0,1,2,5,9,13,17].forEach((i, n) => n ? ctx.lineTo(p[i].x, p[i].y) : ctx.moveTo(p[i].x, p[i].y)); ctx.closePath(); };
-
-  ctx.lineCap = ctx.lineJoin = "round";
-  shape("#f26a1b", "#f26a1b", size * .3, palm);
-  for (const finger of fingers) {
-    const chain = finger.map(i => p[i]);
-    const width = size * (finger[0] === 1 ? .32 : .27);
-    line(chain, "#a63f08", width + size * .035);
-    line(chain, "#f26a1b", width);
-  }
-  shape("#3b3f45", "#3b3f45", size * .18, palm);
-  // cuff, going from the wrist away from the fingers
-  const end = { x: p[0].x + (p[0].x - p[9].x) * .35, y: p[0].y + (p[0].y - p[9].y) * .35 };
-  ctx.lineCap = "butt";
-  line([p[0], end], "#23262b", size * .68);
-}
-
-function drawFaceGear(p) {
-  const left = p[234], right = p[454], top = p[10], chin = p[152];
-  const w = dist(left, right);
-  const angle = Math.atan2(chin.y - top.y, chin.x - top.x) - Math.PI / 2;
-  // Work in the head's own axes: x across the face, y down towards the chin
-  const origin = mid(left, right);
-  const local = q => ({
-    x: (q.x - origin.x) * Math.cos(angle) + (q.y - origin.y) * Math.sin(angle),
-    y: -(q.x - origin.x) * Math.sin(angle) + (q.y - origin.y) * Math.cos(angle)
-  });
-  const [L, R] = [local(left), local(right)].sort((a, b) => a.x - b.x), brim = local(p[10]).y + w * .04;
-
-  ctx.save();
-  ctx.translate(origin.x, origin.y);
-  ctx.rotate(angle);
-  ctx.lineCap = ctx.lineJoin = "round";
-
-  // safety glasses
-  const eyes = [local(mid(p[33], p[133])), local(mid(p[362], p[263]))].sort((a, b) => a.x - b.x);
-  shape(null, "#20242a", w * .025, () => {
-    ctx.moveTo(eyes[0].x, eyes[0].y); ctx.lineTo(L.x, L.y - w * .02);
-    ctx.moveTo(eyes[1].x, eyes[1].y); ctx.lineTo(R.x, R.y - w * .02);
-    ctx.moveTo(eyes[0].x + w * .12, eyes[0].y); ctx.lineTo(eyes[1].x - w * .12, eyes[1].y);
-  });
-  for (const e of eyes) shape("rgba(150,210,255,.3)", "#20242a", w * .025, () => ctx.roundRect(e.x - w * .17, e.y - w * .09, w * .34, w * .19, w * .07));
-
-  // earmuffs
-  for (const [e, side] of [[L, -1], [R, 1]]) {
-    const x = e.x + side * w * .06;
-    shape(null, "#20242a", w * .05, () => { ctx.moveTo(x, e.y); ctx.lineTo(x, brim); });
-    shape("#d32f2f", "#7f1010", w * .025, () => ctx.ellipse(x, e.y + w * .04, w * .12, w * .21, 0, 0, Math.PI * 2));
-  }
-
-  // hard hat
-  shape("#fdd835", "#b08f00", w * .02, () => { ctx.ellipse(0, brim, w * .6, w * .62, 0, Math.PI, Math.PI * 2); ctx.closePath(); });
-  shape(null, "#e6bd00", w * .08, () => { ctx.moveTo(0, brim - w * .6); ctx.lineTo(0, brim - w * .08); });
-  shape("#fdd835", "#b08f00", w * .02, () => ctx.roundRect(-w * .7, brim - w * .05, w * 1.4, w * .11, w * .05));
-  ctx.restore();
+  ctx.fillStyle = fill;
+  ctx.fill();
 }
 
 function drawPoints(p) {
   const radius = Math.max(canvas.width, canvas.height) / 220;
-  for (const q of p) shape("#35e0ff", null, 0, () => ctx.arc(q.x, q.y, radius, 0, Math.PI * 2));
+  for (const q of p) shape("#35e0ff", () => ctx.arc(q.x, q.y, radius, 0, Math.PI * 2));
 }
 
 // ---- After Effects data ----
@@ -219,15 +160,15 @@ function render(now) {
   ctx.drawImage(video, 0, 0, width, height);
   ctx.restore();
 
-  if (showGear) { facePoints.forEach(drawFaceGear); handPoints.forEach(drawGlove); }
+  // The model labels hands as if the image were a mirror, so swap them
+  const sides = handPoints.map((_, i) => hands.handedness?.[i]?.[0]?.categoryName === "Left" ? "Right" : "Left");
+  if (showGear) ctx.drawImage(gear.render(canvas, facePoints, handPoints, sides, mirrored), 0, 0);
   if (showDots) { handPoints.forEach(drawPoints); facePoints.forEach(drawPoints); }
 
   if (take) {
     const t = Math.round((now - take.start)) / 1000;
     handPoints.forEach((p, i) => {
-      // The model labels hands as if the image were a mirror, so swap them
-      const side = hands.handedness?.[i]?.[0]?.categoryName === "Left" ? "Right" : "Left";
-      p.forEach((q, n) => sample(`${side} hand ${String(n).padStart(2, "0")} ${HAND_NAMES[n] ?? ""}`.trim(), t, q));
+      p.forEach((q, n) => sample(`${sides[i]} hand ${String(n).padStart(2, "0")} ${HAND_NAMES[n] ?? ""}`.trim(), t, q));
     });
     facePoints.forEach((p, i) => {
       for (const [n, label] of Object.entries(FACE_NAMES)) sample(`Face ${i + 1} ${label}`, t, p[n]);
@@ -308,6 +249,7 @@ $("start").onclick = async () => {
     say("Opening camera...");
     await openCamera();
     say("Loading the models...");
+    gear ??= (await import("./gear3d.js?v=3")).createGear();
     trackers ??= await loadTrackers();
     for (const id of ["flip", "gear", "dots", "record"]) $(id).disabled = false;
     $("start").hidden = true;
