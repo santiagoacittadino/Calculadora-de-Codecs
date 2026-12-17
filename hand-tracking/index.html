@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hand Tracking</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #111; color: #eee;
+    font: 16px/1.4 system-ui, sans-serif;
+    height: 100dvh; display: flex; flex-direction: column;
+  }
+  main { flex: 1; min-height: 0; position: relative; }
+  #stage { position: absolute; inset: 0; }
+  #stage.mirror { transform: scaleX(-1); }
+  video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  footer { display: flex; gap: 12px; align-items: center; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  #status { flex: 1; }
+  button {
+    font: inherit; padding: 10px 18px; border-radius: 8px;
+    border: 1px solid #555; background: #222; color: #eee;
+  }
+  button:disabled { opacity: .4; }
+</style>
+</head>
+<body>
+<main>
+  <div id="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="canvas"></canvas>
+  </div>
+</main>
+<footer>
+  <span id="status">Tap Start and allow the camera.</span>
+  <button id="flip" disabled>Flip</button>
+  <button id="start">Start</button>
+</footer>
+
+<script type="module">
+const VERSION = "1.4.0";
+const LIB = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}`;
+const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+// Pairs of points to join. 0 is the wrist, then 4 points per finger.
+const BONES = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17]
+];
+
+const $ = id => document.getElementById(id);
+const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+const say = text => { $("status").textContent = text; };
+
+let tracker = null;
+let facing = "user"; // "user" = front camera, "environment" = back camera
+let lastFrame = -1;
+let running = false;
+
+async function loadTracker() {
+  const { FilesetResolver, HandLandmarker } = await import(`${LIB}/vision_bundle.mjs`);
+  const files = await FilesetResolver.forVisionTasks(`${LIB}/wasm`);
+  const options = delegate => ({
+    baseOptions: { modelAssetPath: MODEL, delegate },
+    runningMode: "VIDEO",
+    numHands: 2
+  });
+  try {
+    return await HandLandmarker.createFromOptions(files, options("GPU"));
+  } catch {
+    return await HandLandmarker.createFromOptions(files, options("CPU"));
+  }
+}
+
+async function openCamera() {
+  video.srcObject?.getTracks().forEach(t => t.stop());
+  video.srcObject = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false
+  });
+  await video.play();
+  $("stage").classList.toggle("mirror", facing === "user");
+  lastFrame = -1;
+}
+
+// This is where the glove will go: same points, different drawing.
+function drawHand(points) {
+  const xy = p => [p.x * canvas.width, p.y * canvas.height];
+  const unit = Math.max(canvas.width, canvas.height) / 200;
+
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = unit;
+  ctx.lineCap = "round";
+  for (const [a, b] of BONES) {
+    ctx.beginPath();
+    ctx.moveTo(...xy(points[a]));
+    ctx.lineTo(...xy(points[b]));
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = "#ff5a36";
+  for (const p of points) {
+    ctx.beginPath();
+    ctx.arc(...xy(p), unit, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function loop() {
+  if (video.readyState >= 2 && video.currentTime !== lastFrame) {
+    lastFrame = video.currentTime;
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+    const { landmarks } = tracker.detectForVideo(video, performance.now());
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    landmarks.forEach(drawHand);
+    say(landmarks.length ? `Hands detected: ${landmarks.length}` : "Show your hands to the camera.");
+  }
+  requestAnimationFrame(loop);
+}
+
+function explain(error) {
+  if (error.name === "NotAllowedError") return "Camera blocked. Allow it in your browser settings.";
+  if (error.name === "NotFoundError") return "No camera found.";
+  return "Something failed: " + error.message;
+}
+
+$("start").onclick = async () => {
+  $("start").disabled = true;
+  try {
+    if (!window.isSecureContext) throw new Error("open this page through an https link.");
+    say("Opening camera...");
+    await openCamera();
+    say("Loading the model...");
+    tracker ??= await loadTracker();
+    $("flip").disabled = false;
+    $("start").hidden = true;
+    if (!running) { running = true; loop(); }
+  } catch (error) {
+    say(explain(error));
+    $("start").disabled = false;
+  }
+};
+
+$("flip").onclick = async () => {
+  $("flip").disabled = true;
+  const previous = facing;
+  facing = facing === "user" ? "environment" : "user";
+  try {
+    await openCamera();
+  } catch (error) {
+    facing = previous;
+    await openCamera().catch(() => {});
+    say(explain(error));
+  }
+  $("flip").disabled = false;
+};
+</script>
+</body>
+</html>
